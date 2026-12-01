@@ -4549,6 +4549,16 @@
 		)
 		(uuid "4b287e1a-bf7d-47c0-b89f-20eb5b28a647")
 	)
+	(label "OE"
+		(at 187.96 57.15 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "4e1f63d1-7b6c-4add-b615-bdae9e5bbb3c")
+	)
 	(label "SCLLV"
 		(at 187.96 52.07 180)
 		(effects
