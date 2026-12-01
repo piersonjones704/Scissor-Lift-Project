@@ -32,8 +32,8 @@
     if (!o || typeof o !== 'object') return null;
     const t = typeof o.t === 'number' ? o.t : undefined;
     if ('tof' in o) {
-      if (o.tof !== 1 && o.tof !== 2) return null;
-      if (!Array.isArray(o.d) || o.d.length !== 64) return null;
+      if (![1, 2, 3, 4].includes(o.tof)) return null;
+      if (!Array.isArray(o.d) || o.d.length !== 64 && o.d.length !== 16) return null;
       if (!o.d.every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
       return { kind: 'tof', sensor: o.tof, t, d: o.d };
     }
@@ -224,13 +224,23 @@
     return Math.hypot(p.x, yw);
   }
 
+  // Horizontal distance from (px, py) to the lift footprint: x in [-halfW, halfW], y in [-depth, 0].
+  // The module sits at the centre of the lift's front edge. halfW = depth = 0 -> distance to the module.
+  function liftDist(px, py, halfW, depth) {
+    const dx = Math.max(Math.abs(px) - (halfW || 0), 0);
+    const dy = py > 0 ? py : (py < -(depth || 0) ? -(depth || 0) - py : 0);
+    return Math.hypot(dx, dy);
+  }
+
   // Moving points within D metres (horizontal) of the lift. nearest is null when there are none.
-  function alertPoints(points, tiltDeg, D) {
+  // halfW: lift half-width (m); 0 = measure to the module.
+  function alertPoints(points, tiltDeg, D, halfW) {
     const alerting = [];
     let nearest = null;
     for (const p of points) {
       if (p.cls !== 'moving') continue;
-      const h = horizDist(p, tiltDeg);
+      const th = tiltDeg * Math.PI / 180;
+      const h = liftDist(p.x, p.y * Math.cos(th) + p.z * Math.sin(th), halfW, 0);
       if (h < D) {
         alerting.push(p);
         if (nearest === null || h < nearest) nearest = h;
@@ -255,11 +265,80 @@
     return out;
   }
 
+  // Same, for a ToF mounted at yaw (deg, + = right of straight ahead) and downDeg (deg below horizontal),
+  // expressed in the radar frame of a radar pitched down tiltDeg about its x axis.
+  function tofToPointsMounted(d, yawDeg, downDeg, tiltDeg) {
+    const rad = Math.PI / 180, out = [];
+    const cp = Math.cos(-downDeg * rad), sp = Math.sin(-downDeg * rad);
+    const cy = Math.cos(yawDeg * rad), sy = Math.sin(yawDeg * rad);
+    const ct = Math.cos(tiltDeg * rad), st = Math.sin(tiltDeg * rad);
+    const side = Math.round(Math.sqrt(d.length));   // 4 (4x4) or 8 (8x8); 45 deg FOV
+    for (let i = 0; i < d.length; i++) {
+      const dist = d[i];
+      if (!Number.isFinite(dist) || dist <= 0) continue;
+      const r = Math.floor(i / side), c = i % side;
+      const a = ((c + 0.5) / side * 45 - 22.5) * rad, e = (22.5 - (r + 0.5) / side * 45) * rad;
+      const m = dist / 1000;
+      // zone ray in ToF frame (x right, y boresight, z up), then pitch, yaw -> world, then radar tilt
+      const x0 = Math.sin(a) * Math.cos(e), y0 = Math.cos(a) * Math.cos(e), z0 = Math.sin(e);
+      const y1 = y0 * cp - z0 * sp, z1 = y0 * sp + z0 * cp;
+      const xw = x0 * cy + y1 * sy, yw = y1 * cy - x0 * sy;
+      out.push({ x: m * xw, y: m * (yw * ct - z1 * st), z: m * (yw * st + z1 * ct), dist, zone: i });
+    }
+    return out;
+  }
+
+  // Alert distance for one ToF frame: for every valid zone, horizontal distance from the lift's vertical
+  // axis = hypot(sensor offset + dist*cos(elev)*dir). The zone's own yaw/pitch (not the sensor boresight)
+  // is used, so a zone looking more downward counts for less horizontal reach. offX/offY = sensor position
+  // relative to the lift axis (m, + = right/forward). Returns the closest zone: { h, dist, zone } or null.
+  // halfW: lift half-width (m); with it, h is the distance to the lift footprint instead of the module.
+  function tofAlertZone(d, yawDeg, downDeg, offX, offY, halfW) {
+    const rad = Math.PI / 180;
+    const cp = Math.cos(-downDeg * rad), sp = Math.sin(-downDeg * rad);
+    const cy = Math.cos(yawDeg * rad), sy = Math.sin(yawDeg * rad);
+    const side = Math.round(Math.sqrt(d.length));
+    let best = null;
+    for (let i = 0; i < d.length; i++) {
+      const dist = d[i];
+      if (!Number.isFinite(dist) || dist <= 0) continue;
+      const r = Math.floor(i / side), c = i % side;
+      const a = ((c + 0.5) / side * 45 - 22.5) * rad, e = (22.5 - (r + 0.5) / side * 45) * rad;
+      const x0 = Math.sin(a) * Math.cos(e), y0 = Math.cos(a) * Math.cos(e), z0 = Math.sin(e);
+      const y1 = y0 * cp - z0 * sp;
+      const m = dist / 1000;
+      const h = liftDist((offX || 0) + m * (x0 * cy + y1 * sy), (offY || 0) + m * (y1 * cy - x0 * sy), halfW, 0);
+      if (best === null || h < best.h) best = { h, dist, zone: i };
+    }
+    return best;
+  }
+
   function tofNearest(points) {
     let best = null;
     for (const p of points) if (best === null || p.dist < best) best = p.dist;
     return best === null ? null : best / 1000;
   }
 
-  return { DEFAULTS, parseLine, LineSplitter, clusterPoints, StaticMap, RadarEngine, horizDist, alertPoints, tofToPoints, tofNearest };
+  // SafeLifts wristband (v3.4) USB debug lines, e.g.
+  //   RX seq=12 sector=2 dist=41 urg=3 flags=0x00     one hazard packet received from the hub
+  //   STATUS state=2 oled=1 haptic=1                  0 advertising, 1 waiting-first, 2 ok, 3 lost-signal
+  //   WATCHDOG: ... / Disconnected, reason = 0x13     -> lost signal;   Connected to: X -> waiting for data
+  function parseWristLine(line) {
+    if (typeof line !== 'string') return null;
+    const s = line.trim();
+    let m = /^RX seq=(\d+) sector=(\d+) dist=(\d+) urg=(\d+) flags=0x([0-9A-Fa-f]{1,2})\b/.exec(s);
+    if (m) {
+      const sector = +m[2], dist = +m[3], urg = +m[4];
+      if (sector > 255 || dist > 255 || urg > 255) return null;
+      return { kind: 'hazard', seq: +m[1], sector: sector <= 7 ? sector : null, distCm: dist === 255 ? null : dist,
+        urgency: Math.min(urg, 3), flags: parseInt(m[5], 16) };
+    }
+    m = /^STATUS state=([0-3])\b/.exec(s);
+    if (m) return { kind: 'state', state: +m[1] };
+    if (/^WATCHDOG:/.test(s) || /^Disconnected\b/.test(s)) return { kind: 'state', state: 3 };
+    if (/^Connected to:/.test(s)) return { kind: 'state', state: 1 };
+    return null;
+  }
+
+  return { DEFAULTS, parseLine, parseWristLine, liftDist, LineSplitter, clusterPoints, StaticMap, RadarEngine, horizDist, alertPoints, tofToPoints, tofToPointsMounted, tofAlertZone, tofNearest };
 });

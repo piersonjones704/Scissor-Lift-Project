@@ -265,7 +265,7 @@ test('parseLine rejects malformed ToF lines', () => {
     tofLine(1, d64().concat([5])),
     tofLine(1, d64((i) => (i === 3 ? 'x' : 5))),
     tofLine(1, d64((i) => (i === 3 ? null : 5))),
-    tofLine(3, d64()),
+    tofLine(5, d64()),
     '{"tof":"1","d":' + JSON.stringify(d64()) + '}',
     '{"tof":1}',
   ];
@@ -341,4 +341,87 @@ test('invalid zones are skipped', () => {
 test('tofNearest returns the smallest distance in metres, null when empty', () => {
   assert.ok(near(tofNearest([{ dist: 1500 }, { dist: 800 }, { dist: 2000 }]), 0.8));
   assert.strictEqual(tofNearest([]), null);
+});
+
+test('tofToPointsMounted: level ToF, no tilt, yaw 90 points along +x', () => {
+  const { tofToPointsMounted } = require('../radar_core.js');
+  const d = new Array(64).fill(-1); d[27] = 1000;
+  const p = tofToPointsMounted(d, 90, 0, 0)[0];
+  assert.ok(p.x > 0.95 && Math.abs(p.y) < 0.2);
+});
+
+test('tofToPointsMounted: radar tilt moves a straight-ahead horizontal ray to the sensor frame', () => {
+  const { tofToPointsMounted } = require('../radar_core.js');
+  const d = new Array(64).fill(-1); d[36] = 1000;   // near centre
+  const p = tofToPointsMounted(d, 0, 0, 50)[0];
+  assert.ok(p.z > 0 && p.z / p.y > Math.tan(40 * Math.PI / 180) && p.z / p.y < Math.tan(55 * Math.PI / 180));
+});
+
+test('parseLine accepts 4x4 (16 zone) ToF lines', () => {
+  const m = parseLine('{"tof":1,"d":' + JSON.stringify(new Array(16).fill(500)) + '}');
+  assert.strictEqual(m.kind, 'tof');
+  assert.strictEqual(m.d.length, 16);
+});
+
+test('tofAlertZone picks closest zone by horizontal distance, using the zone angle', () => {
+  const { tofAlertZone } = require('../radar_core.js');
+  const d = new Array(16).fill(-1);
+  d[0] = 1000; d[12] = 1000;                       // top row vs bottom row, same range
+  const z = tofAlertZone(d, 0, 22, 0, 0);          // pitched 22 down: bottom row looks steeper
+  assert.strictEqual(z.zone, 12);                  // steeper ray -> less horizontal reach -> closer to lift
+  assert.ok(z.h < 1 && z.h > 0.5);
+  assert.strictEqual(tofAlertZone(new Array(16).fill(-1), 0, 0, 0, 0), null);
+});
+
+test('tofAlertZone adds the sensor offset from the lift axis', () => {
+  const { tofAlertZone } = require('../radar_core.js');
+  const d = new Array(16).fill(-1); d[5] = 1000;
+  const a = tofAlertZone(d, 0, 0, 0, 0), b = tofAlertZone(d, 0, 0, 0.3, 0);
+  assert.ok(b.h > a.h);
+});
+
+// ---------- Wristband lines ----------
+test('parseWristLine parses RX hazard lines', () => {
+  const { parseWristLine } = require('../radar_core.js');
+  assert.deepStrictEqual(parseWristLine('RX seq=12 sector=2 dist=41 urg=3 flags=0x02\r'),
+    { kind: 'hazard', seq: 12, sector: 2, distCm: 41, urgency: 3, flags: 2 });
+  const clear = parseWristLine('RX seq=13 sector=255 dist=255 urg=0 flags=0x00');
+  assert.strictEqual(clear.sector, null); assert.strictEqual(clear.distCm, null); assert.strictEqual(clear.urgency, 0);
+});
+
+test('parseWristLine maps link events to states', () => {
+  const { parseWristLine } = require('../radar_core.js');
+  assert.deepStrictEqual(parseWristLine('STATUS state=2 oled=1 haptic=1'), { kind: 'state', state: 2 });
+  assert.deepStrictEqual(parseWristLine('WATCHDOG: no fresh packet in time — fail-safe'), { kind: 'state', state: 3 });
+  assert.deepStrictEqual(parseWristLine('Disconnected, reason = 0x13'), { kind: 'state', state: 3 });
+  assert.deepStrictEqual(parseWristLine('Connected to: SafeLifts-Hub'), { kind: 'state', state: 1 });
+});
+
+test('parseWristLine ignores other output', () => {
+  const { parseWristLine } = require('../radar_core.js');
+  for (const l of ['Boot', 'I2C scan: 0x3C 0x5A', 'OLED init OK', '{"f":1,"p":[]}', 'RX seq=1 sector=2', '', null])
+    assert.strictEqual(parseWristLine(l), null, String(l));
+});
+
+test('the main viewer ignores the near lines the sensor module now echoes', () => {
+  assert.strictEqual(parseLine('{"near":0.4,"src":"radar","seq":1,"sector":2,"urg":1,"flags":0,"ble":1}'), null);
+});
+
+// ---------- Lift footprint ----------
+test('liftDist measures to a 3 ft wide lift, module at the centre of the front edge', () => {
+  const { liftDist } = require('../radar_core.js');
+  const hw = 1.5 * 0.3048;
+  assert.ok(near(liftDist(0, 1, hw, 0), 1));                 // straight ahead
+  assert.ok(near(liftDist(0.3, 1, hw, 0), 1));               // ahead but within the lift's width
+  assert.ok(near(liftDist(hw + 0.2, 0, hw, 0), 0.2));        // beside the lift edge
+  assert.ok(near(liftDist(hw + 0.3, 0.4, hw, 0), 0.5));      // diagonal off the front corner
+  assert.ok(near(liftDist(0.2, 0, hw, 0), 0));               // over the lift
+  assert.ok(near(liftDist(0.3, 0.4, 0, 0), 0.5));            // halfW 0 = distance to module
+});
+
+test('tofAlertZone with lift width: side ToF reading 0.5 m is closer to the lift edge than to the module', () => {
+  const { tofAlertZone } = require('../radar_core.js');
+  const d = new Array(16).fill(-1); d[5] = 500;
+  const toModule = tofAlertZone(d, 67, 22, 0, 0).h, toLift = tofAlertZone(d, 67, 22, 0, 0, 1.5 * 0.3048).h;
+  assert.ok(toLift < toModule - 0.2, toLift + ' vs ' + toModule);
 });
