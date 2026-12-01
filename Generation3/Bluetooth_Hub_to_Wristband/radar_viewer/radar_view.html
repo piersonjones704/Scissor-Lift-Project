@@ -34,10 +34,14 @@
     <button id="btnSave" disabled>Save .jsonl</button>
     <br><button id="btnView">View: Scope</button>
     <label>Z offset <input id="zoff" type="number" step="0.05" value="0" style="width:62px"> m</label><br>
-    <label>Tilt <input id="tilt" type="number" step="1" value="35" style="width:52px">°</label>
+    <label>Tilt <input id="tilt" type="number" step="1" value="50" style="width:52px">°</label>
     <label>Alert <input id="alertft" type="number" step="0.1" min="0" value="1" style="width:52px"> ft</label><br>
-    <label>ToF1 yaw <input id="t1yaw" type="number" step="1" value="0" style="width:52px">° pitch <input id="t1pitch" type="number" step="1" value="0" style="width:52px">°</label><br>
-    <label>ToF2 yaw <input id="t2yaw" type="number" step="1" value="0" style="width:52px">° pitch <input id="t2pitch" type="number" step="1" value="0" style="width:52px">°</label><br>
+    <label>ToF1 yaw <input id="t1yaw" type="number" step="1" value="67" style="width:52px">° down <input id="t1down" type="number" step="1" value="22" style="width:52px">°</label><br>
+    <label>ToF2 yaw <input id="t2yaw" type="number" step="1" value="-67" style="width:52px">° down <input id="t2down" type="number" step="1" value="22" style="width:52px">°</label><br>
+    <label>ToF3 yaw <input id="t3yaw" type="number" step="1" value="67" style="width:52px">° down <input id="t3down" type="number" step="1" value="67" style="width:52px">°</label><br>
+    <label>ToF4 yaw <input id="t4yaw" type="number" step="1" value="-67" style="width:52px">° down <input id="t4down" type="number" step="1" value="67" style="width:52px">°</label><br>
+    <label>Lift width <input id="liftw" type="number" step="0.1" min="0" value="3" style="width:52px"> ft</label><br>
+    <label>ToF offset <input id="tofoff" type="number" step="0.01" min="0" value="0" style="width:62px"> m</label><br>
     <label>Range <select id="range"><option value="2" selected>2 m</option><option value="5">5 m</option><option value="10">10 m</option></select></label>
     <input id="file" type="file" accept=".jsonl,.txt" hidden>
   </div>
@@ -45,6 +49,8 @@
   <div id="alertline" style="min-height:1.3em;font-weight:bold">Alert: –</div>
   <div id="tofline1">ToF1: no data</div>
   <div id="tofline2">ToF2: no data</div>
+  <div id="tofline3">ToF3: no data</div>
+  <div id="tofline4">ToF4: no data</div>
   <div>fps <b id="fps">0</b> · points <b id="npts">0</b></div>
   <div class="legend"><span style="background:var(--warm)"></span>approaching<span style="background:var(--cool)"></span>receding<span style="background:var(--static)"></span>static<span style="background:#3cdce6"></span>ToF</div>
   <table>
@@ -54,9 +60,9 @@
   <div class="note">Sparse point cloud (3 antennas): coarse angle, nearby people may merge into one track. "Person" is a motion/size heuristic, not a classifier. Close Arduino Serial Monitor before connecting.</div>
 </div>
 
-<script src="radar_core.js"></script>
+<script src="radar_core.js?v=7"></script>
 <script>
-const { RadarEngine, LineSplitter, parseLine, DEFAULTS, alertPoints, tofToPoints, tofNearest } = RadarCore;
+const { RadarEngine, LineSplitter, parseLine, DEFAULTS, alertPoints, tofToPointsMounted, tofAlertZone, tofNearest } = RadarCore;
 const TRAIL_S = 2.0, FOV = 70 * Math.PI / 180;
 let MAX_R = 2;
 let view = 'scope';
@@ -79,10 +85,13 @@ const nowS = () => performance.now() / 1000;
 const clockT = () => (source === 'replay' && replay ? (performance.now() - replay.t0) / 1000 : nowS());
 
 const newTof = () => ({ points: [], t: -Infinity, rate: 0, nearest: null, stamps: [] });
-let tof = { 1: newTof(), 2: newTof() };
-const tofCfg = { 1: { yaw: 0, pitch: 0 }, 2: { yaw: 0, pitch: 0 } };
+let tof = { 1: newTof(), 2: newTof(), 3: newTof(), 4: newTof() };
+// yaw + = right of straight ahead; down = degrees below horizontal (world mount angles)
+const tofCfg = { 1: { yaw: 67, down: 22 }, 2: { yaw: -67, down: 22 }, 3: { yaw: 67, down: 67 }, 4: { yaw: -67, down: 67 } };
 let tofTrail = [];
-let zOff = 0, tiltDeg = 35, alertM = 0.3048;
+let liftHalfW = 1.5 * 0.3048;   // lift is 3 ft wide, module at the centre of its front edge
+let tofOffM = 0;   // ToF module's lateral distance from the lift axis (m), applied outward by yaw sign
+let zOff = 0, tiltDeg = 50, alertM = 0.3048;
 let alertNow = { t: -Infinity, pts: [], nearest: null };
 function ingest(frame, t) {
   frame.t = t;
@@ -90,7 +99,7 @@ function ingest(frame, t) {
   state = engine.update(shown, t);
   for (const p of state.points) trail.push({ x: p.x, y: p.y, v: p.v, cls: p.cls, t });
   ptsLast = frame.p.length;
-  const al = alertPoints(state.points, tiltDeg, alertM);
+  const al = alertPoints(state.points, tiltDeg, alertM, liftHalfW);
   if (al.alerting.length) alertNow = { t, pts: al.alerting, nearest: al.nearest };
   fpsCount++;
   if (recording) recorded.push(frame);
@@ -98,8 +107,14 @@ function ingest(frame, t) {
 
 function ingestTof(msg, t) {
   const cfg = tofCfg[msg.sensor], s = tof[msg.sensor];
-  s.points = tofToPoints(msg.d, cfg.yaw, cfg.pitch);
+  s.points = tofToPointsMounted(msg.d, cfg.yaw, cfg.down, tiltDeg);
   s.nearest = tofNearest(s.points);
+  // alert: closest zone, as horizontal distance from the lift axis (not from the module)
+  const z = tofAlertZone(msg.d, cfg.yaw, cfg.down, Math.sign(cfg.yaw) * tofOffM, 0, liftHalfW);
+  if (z && z.h < alertM && (t - alertNow.t > 0.4 || z.h < alertNow.nearest)) {
+    const zp = s.points.find((q) => q.zone === z.zone);
+    alertNow = { t, pts: zp ? [zp] : [], nearest: z.h };
+  }
   s.t = t;
   s.stamps.push(t);
   while (s.stamps.length && t - s.stamps[0] > 1) s.stamps.shift();
@@ -110,7 +125,7 @@ function ingestTof(msg, t) {
 
 function dispatch(msg, t) { if (msg.kind === 'tof') ingestTof(msg, t); else ingest(msg, t); }
 
-function resetView() { tof = { 1: newTof(), 2: newTof() }; tofTrail = []; alertNow = { t: -Infinity, pts: [], nearest: null }; engine.reset(); trail = []; state = { points: [], tracks: [], staticCells: [] }; }
+function resetView() { tof = { 1: newTof(), 2: newTof(), 3: newTof(), 4: newTof() }; tofTrail = []; alertNow = { t: -Infinity, pts: [], nearest: null }; engine.reset(); trail = []; state = { points: [], tracks: [], staticCells: [] }; }
 
 // ---------- Live serial ----------
 async function connect() {
@@ -250,7 +265,7 @@ function drawScope(w, h, d, t) {
   }
 
   // ToF coverage wedges (45 deg each, at the sensor yaw) and zone points
-  for (const n of [1, 2]) {
+  for (const n of [1, 2, 3, 4]) {
     const a0 = -Math.PI / 2 + (tofCfg[n].yaw - 22.5) * Math.PI / 180, a1 = -Math.PI / 2 + (tofCfg[n].yaw + 22.5) * Math.PI / 180;
     ctx.fillStyle = 'rgba(60,220,230,0.07)';
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, MAX_R * scale, a0, a1); ctx.closePath(); ctx.fill();
@@ -440,7 +455,7 @@ function draw() {
   const now = performance.now();
   if (now - fpsT >= 1000) { $('fps').textContent = (fpsCount * 1000 / (now - fpsT)).toFixed(1); fpsCount = 0; fpsT = now; }
   $('npts').textContent = ptsLast;
-  for (const n of [1, 2]) {
+  for (const n of [1, 2, 3, 4]) {
     const s = tof[n];
     $('tofline' + n).textContent = t - s.t > 1 ? 'ToF' + n + ': no data'
       : 'ToF' + n + ': ' + s.rate + ' Hz, nearest ' + (s.nearest === null ? '–' : s.nearest.toFixed(2) + ' m');
@@ -467,10 +482,12 @@ const VIEWS = ['scope', '3d', 'side'], VIEW_NAMES = { scope: 'Scope', '3d': '3D'
 $('btnView').onclick = () => { view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length]; $('btnView').textContent = 'View: ' + VIEW_NAMES[view]; };
 $('tilt').onchange = (e) => { const v = parseFloat(e.target.value); tiltDeg = Number.isFinite(v) ? v : 0; };
 $('alertft').onchange = (e) => { const v = parseFloat(e.target.value); alertM = (Number.isFinite(v) && v >= 0 ? v : 1) * 0.3048; };
-for (const n of [1, 2]) {
+for (const n of [1, 2, 3, 4]) {
   $('t' + n + 'yaw').onchange = (e) => { const v = parseFloat(e.target.value); tofCfg[n].yaw = Number.isFinite(v) ? v : 0; };
-  $('t' + n + 'pitch').onchange = (e) => { const v = parseFloat(e.target.value); tofCfg[n].pitch = Number.isFinite(v) ? v : 0; };
+  $('t' + n + 'down').onchange = (e) => { const v = parseFloat(e.target.value); tofCfg[n].down = Number.isFinite(v) ? v : 0; };
 }
+$('liftw').onchange = (e) => { const v = parseFloat(e.target.value); liftHalfW = (Number.isFinite(v) && v >= 0 ? v : 3) * 0.3048 / 2; };
+$('tofoff').onchange = (e) => { const v = parseFloat(e.target.value); tofOffM = Number.isFinite(v) ? v : 0; };
 $('zoff').onchange = (e) => { const v = parseFloat(e.target.value); zOff = Number.isFinite(v) ? v : 0; };
 $('range').onchange = (e) => { MAX_R = +e.target.value; engine.cfg.maxRange = MAX_R; };
 let drag = null;

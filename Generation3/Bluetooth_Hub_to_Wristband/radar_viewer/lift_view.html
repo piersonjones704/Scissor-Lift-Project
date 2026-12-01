@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lift Distance</title>
+<style>
+  :root { --bg:#06110b; --fg:#9fe8b4; --dim:#2a5a3c; --warm:#ff8a4c; --alert:#ff2828; --tof:#3cdce6; --radar:#ffe14c; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; flex-direction:column; background:var(--bg); color:var(--fg); font:14px ui-monospace, Menlo, monospace; }
+  header { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--dim); }
+  button { background:transparent; color:var(--fg); border:1px solid var(--dim); padding:6px 10px; font:inherit; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--fg); }
+  button:disabled { opacity:.4; cursor:default; }
+  input { background:var(--bg); color:var(--fg); border:1px solid var(--dim); font:inherit; padding:4px; width:64px; }
+  #status { color:var(--warm); margin-left:auto; }
+  #big { flex:0 0 auto; text-align:center; padding:28px 16px 8px; transition:background .15s; }
+  #big.alert { background:rgba(255,40,40,.18); }
+  #dist { font-size:min(22vw, 160px); font-weight:bold; line-height:1; font-variant-numeric:tabular-nums; }
+  #big.alert #dist { color:var(--alert); }
+  #big.warn #dist { color:var(--warm); }
+  #big.caution #dist { color:var(--radar); }
+  #big.fault { outline:3px double var(--warm); outline-offset:-6px; }
+  #big.nosig #dist { color:var(--dim); }
+  #sub { margin-top:10px; font-size:18px; color:var(--fg); }
+  #stats { display:flex; flex-wrap:wrap; justify-content:center; gap:6px 22px; padding:10px 16px; color:var(--dim); }
+  #stats b { color:var(--fg); font-weight:normal; }
+  #chartwrap { flex:1; min-height:220px; position:relative; margin:0 16px 16px; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; display:block; border:1px solid var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <button id="btnConnect">Connect wristband</button>
+  <button id="btnDisconnect" disabled>Disconnect</button>
+  <span id="status">Idle.</span>
+</header>
+<div id="big" class="nosig">
+  <div id="dist">––</div>
+  <div id="sub">not connected</div>
+</div>
+<div id="stats">
+  <span>direction <b id="sector">–</b></span>
+  <span>wristband <b id="wstate">–</b></span>
+  <span>rate <b id="rate">0</b> Hz</span>
+  <span>lost packets <b id="lost">0</b></span>
+</div>
+<div id="chartwrap"><canvas id="cv"></canvas></div>
+
+<script src="radar_core.js?v=7"></script>
+<script>
+'use strict';
+// Reads the SafeLifts wristband's USB debug output (RX/STATUS lines, DEBUG_STATUS = true in its firmware).
+const { LineSplitter, parseWristLine } = RadarCore;
+const $ = (id) => document.getElementById(id);
+const FT = 0.3048, HIST_S = 30, STALE_S = 0.5;
+const SECTORS = ['FRONT', 'FRONT-RIGHT', 'RIGHT', 'BACK-RIGHT', 'BACK', 'BACK-LEFT', 'LEFT', 'FRONT-LEFT'];
+const URG = ['CLEAR', 'CAUTION', 'WARNING', 'DANGER'];
+const STATES = ['searching for hub', 'connected, waiting for data', 'receiving', 'LOST SIGNAL'];
+const URG_COL = ['#9fe8b4', '#ffe14c', '#ff8a4c', '#ff2828'];
+
+let last = null, lastT = -Infinity, wstate = null, lastSeq = null, lost = 0;
+let stamps = [], hist = [], live = null;
+
+const nowS = () => performance.now() / 1000;
+const setStatus = (s) => { $('status').textContent = s; };
+
+function handle(m) {
+  const t = nowS();
+  if (m.kind === 'state') { wstate = m.state; return; }
+  if (lastSeq !== null) { const gap = (m.seq - lastSeq + 256) % 256; if (gap > 1 && gap < 100) lost += gap - 1; }
+  lastSeq = m.seq;
+  wstate = 2;
+  last = m; lastT = t;
+  stamps.push(t);
+  while (stamps.length && t - stamps[0] > 1) stamps.shift();
+  hist.push({ t, cm: m.distCm, urg: m.urgency });
+  while (hist.length && t - hist[0].t > HIST_S) hist.shift();
+}
+
+async function connect() {
+  if (!('serial' in navigator)) { setStatus('Web Serial needs Chrome or Edge.'); return; }
+  let port;
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+  } catch (e) { setStatus('Connect cancelled/failed: ' + e.message); return; }
+  await disconnect();
+  $('btnConnect').disabled = true; $('btnDisconnect').disabled = false;
+  setStatus('Connected to wristband USB.');
+  const dec = new TextDecoderStream();
+  port.readable.pipeTo(dec.writable).catch(() => {});
+  const reader = dec.readable.getReader();
+  live = { port, reader };
+  const split = new LineSplitter();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      for (const line of split.push(value)) { const m = parseWristLine(line); if (m) handle(m); }
+    }
+  } catch (e) { setStatus('Serial lost: ' + e.message); }
+  if (live && live.port === port) await disconnect();
+}
+
+async function disconnect() {
+  if (!live) return;
+  const { port, reader } = live;
+  live = null;
+  try { await reader.cancel(); } catch (e) {}
+  try { await port.close(); } catch (e) {}
+  $('btnConnect').disabled = false; $('btnDisconnect').disabled = true;
+}
+
+// ---------- drawing ----------
+const cv = $('cv'), ctx = cv.getContext('2d');
+function drawChart(t) {
+  const d = window.devicePixelRatio || 1;
+  const W = cv.clientWidth * d, H = cv.clientHeight * d;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  ctx.clearRect(0, 0, W, H);
+  const maxM = 1.2;   // CAUTION is 3 ft; show 0-4 ft
+  const pad = 36 * d;
+  const X = (tt) => pad + (1 - (t - tt) / HIST_S) * (W - pad - 8 * d);
+  const Y = (m) => H - 20 * d - (Math.min(m, maxM) / maxM) * (H - 34 * d);
+  ctx.font = 11 * d + 'px ui-monospace, Menlo, monospace';
+  ctx.lineWidth = d;
+  for (let ft = 0; ft * FT <= maxM; ft++) {
+    const y = Y(ft * FT);
+    ctx.strokeStyle = ft >= 1 && ft <= 3 ? 'rgba(255,138,76,.35)' : '#2a5a3c';
+    ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - 8 * d, y); ctx.stroke();
+    ctx.fillStyle = '#2a5a3c'; ctx.fillText(ft + ' ft', 4 * d, y + 4 * d);
+  }
+  ctx.fillText('-' + HIST_S + ' s', pad, H - 4 * d);
+  ctx.fillText('now', W - 34 * d, H - 4 * d);
+  for (let i = 1; i < hist.length; i++) {
+    const a = hist[i - 1], b = hist[i];
+    if (a.cm === null || b.cm === null || b.t - a.t > 0.5) continue;
+    ctx.strokeStyle = URG_COL[b.urg]; ctx.lineWidth = 2 * d;
+    ctx.beginPath(); ctx.moveTo(X(a.t), Y(a.cm / 100)); ctx.lineTo(X(b.t), Y(b.cm / 100)); ctx.stroke();
+  }
+}
+
+function frame() {
+  const t = nowS();
+  const fresh = t - lastT < STALE_S && wstate === 2;
+  const big = $('big');
+  const urg = fresh ? last.urgency : 0;
+  big.className = !fresh ? 'nosig' : urg === 3 ? 'alert' : urg === 2 ? 'warn' : urg === 1 ? 'caution' : '';
+  if (fresh && (last.flags & 2)) big.classList.add('fault');
+  if (!live) { $('dist').textContent = '––'; $('sub').textContent = 'not connected'; }
+  else if (!fresh) {
+    $('dist').textContent = '––';
+    $('sub').textContent = wstate === null ? 'waiting for wristband output…' : (wstate === 2 ? 'LOST SIGNAL' : STATES[wstate]);
+  } else if (last.distCm === null) {
+    $('dist').textContent = last.flags & 2 ? 'fault' : 'clear';
+    $('sub').textContent = last.flags & 2 ? 'SENSOR FAULT · clear not confirmed' : 'nothing within range';
+  } else {
+    $('dist').textContent = (last.distCm / 100 / FT).toFixed(2) + ' ft';
+    $('sub').textContent = last.distCm + ' cm from the lift  ·  ' + URG[last.urgency] +
+      (last.flags & 2 ? '  ·  SENSOR FAULT' : '') + (last.flags & 1 ? '  ·  MULTIPLE' : '');
+  }
+  $('sector').textContent = fresh && last.sector !== null ? SECTORS[last.sector] : '–';
+  $('wstate').textContent = wstate === null ? '–' : STATES[wstate];
+  $('rate').textContent = fresh && stamps.length > 1 ? Math.round((stamps.length - 1) / (stamps[stamps.length - 1] - stamps[0])) : 0;
+  $('lost').textContent = lost;
+  drawChart(t);
+  requestAnimationFrame(frame);
+}
+
+$('btnConnect').onclick = connect;
+$('btnDisconnect').onclick = async () => { await disconnect(); setStatus('Disconnected.'); };
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
