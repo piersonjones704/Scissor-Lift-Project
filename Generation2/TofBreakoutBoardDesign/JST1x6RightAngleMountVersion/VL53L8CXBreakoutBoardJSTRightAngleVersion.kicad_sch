@@ -2632,7 +2632,7 @@
 		(uuid "2e2e87d8-69a4-4f0b-97a2-e61612a4b511")
 	)
 	(junction
-		(at 252.73 105.41)
+		(at 254 105.41)
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "32c54d74-e72e-4b87-8651-38a8bb53ec33")
@@ -2648,6 +2648,18 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "44d5f1e8-2ae3-456b-9bbe-00ad9a00161a")
+	)
+	(junction
+		(at 246.38 110.49)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "45fab2d1-5f26-421b-bdcb-6626d884b8ea")
+	)
+	(junction
+		(at 254 110.49)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "492915fa-5565-42f0-8a0b-71576cf21269")
 	)
 	(junction
 		(at 146.05 101.6)
@@ -3009,7 +3021,7 @@
 	)
 	(wire
 		(pts
-			(xy 254 105.41) (xy 252.73 105.41)
+			(xy 255.27 105.41) (xy 254 105.41)
 		)
 		(stroke
 			(width 0)
@@ -3259,7 +3271,7 @@
 	)
 	(wire
 		(pts
-			(xy 252.73 119.38) (xy 241.3 119.38)
+			(xy 254 119.38) (xy 241.3 119.38)
 		)
 		(stroke
 			(width 0)
@@ -3519,16 +3531,6 @@
 	)
 	(wire
 		(pts
-			(xy 252.73 105.41) (xy 252.73 107.95)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "7a7c975e-064d-4dd9-bc22-7208014b119e")
-	)
-	(wire
-		(pts
 			(xy 74.93 114.3) (xy 74.93 120.65)
 		)
 		(stroke
@@ -3599,7 +3601,7 @@
 	)
 	(bus
 		(pts
-			(xy 267.97 87.63) (xy 267.97 144.78)
+			(xy 271.78 87.63) (xy 271.78 144.78)
 		)
 		(stroke
 			(width 0.635)
@@ -3619,7 +3621,7 @@
 	)
 	(bus
 		(pts
-			(xy 212.09 144.78) (xy 267.97 144.78)
+			(xy 212.09 144.78) (xy 271.78 144.78)
 		)
 		(stroke
 			(width 0.635)
@@ -3636,6 +3638,16 @@
 			(type default)
 		)
 		(uuid "8c5bc841-4e3f-4107-9f77-e447c29ba189")
+	)
+	(wire
+		(pts
+			(xy 254 105.41) (xy 254 110.49)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "8db1dae6-cd79-4d04-9df7-041856f3da32")
 	)
 	(wire
 		(pts
@@ -3666,16 +3678,6 @@
 			(type default)
 		)
 		(uuid "928f25e9-0b27-4f71-9472-472fa8443239")
-	)
-	(wire
-		(pts
-			(xy 252.73 115.57) (xy 252.73 119.38)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "9310008f-5ed5-4242-9a5b-4a01ec2b969c")
 	)
 	(wire
 		(pts
@@ -3899,6 +3901,16 @@
 	)
 	(wire
 		(pts
+			(xy 246.38 110.49) (xy 246.38 116.84)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "b055e923-2cea-4d4a-9646-410ac62aad25")
+	)
+	(wire
+		(pts
 			(xy 62.23 85.09) (xy 62.23 90.17)
 		)
 		(stroke
@@ -3989,7 +4001,7 @@
 	)
 	(bus
 		(pts
-			(xy 212.09 87.63) (xy 267.97 87.63)
+			(xy 212.09 87.63) (xy 271.78 87.63)
 		)
 		(stroke
 			(width 0.635)
@@ -4129,7 +4141,7 @@
 	)
 	(wire
 		(pts
-			(xy 246.38 97.79) (xy 246.38 116.84)
+			(xy 246.38 97.79) (xy 246.38 110.49)
 		)
 		(stroke
 			(width 0)
@@ -4339,6 +4351,16 @@
 	)
 	(wire
 		(pts
+			(xy 254 110.49) (xy 254 119.38)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "f18e5f5b-1c4d-47f8-b283-7d7b8427750e")
+	)
+	(wire
+		(pts
 			(xy 140.97 99.06) (xy 146.05 99.06)
 		)
 		(stroke
@@ -4429,7 +4451,7 @@
 	)
 	(wire
 		(pts
-			(xy 252.73 104.14) (xy 252.73 105.41)
+			(xy 254 104.14) (xy 254 105.41)
 		)
 		(stroke
 			(width 0)
@@ -4766,7 +4788,7 @@
 	)
 	(symbol
 		(lib_id "Device:C")
-		(at 252.73 111.76 0)
+		(at 250.19 110.49 90)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -4776,7 +4798,7 @@
 		(dnp no)
 		(uuid "12187552-bb64-41dc-906f-532f9095d48b")
 		(property "Reference" "C10"
-			(at 255.27 110.49 0)
+			(at 248.92 107.95 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -4787,7 +4809,7 @@
 			)
 		)
 		(property "Value" "10µF"
-			(at 255.27 113.03 0)
+			(at 251.46 107.95 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -4798,7 +4820,7 @@
 			)
 		)
 		(property "Footprint" "Capacitor_SMD:C_0805_2012Metric"
-			(at 253.6952 115.57 0)
+			(at 254 109.5248 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4809,7 +4831,7 @@
 			)
 		)
 		(property "Datasheet" "https://jlc-prod-smt.oss-eu-central-1.aliyuncs.com/smtDataManualFile/8579706853607202816-C15850.pdf?response-content-disposition=attachment%3B%20filename%3DC15850.pdf%3B%20filename%2A%3DUTF-8%27%27C15850.pdf&x-oss-date=20261114T004425Z&x-oss-expires=1800&x-oss-security-token=CAISgAN1q6Ft5B2yfSjIr5vQcs%2F8mox44KqvNhXktHNgR9x6lbfKiDz2IHhMdHJsAOodtv0%2FmmhT6PkclqRLcbhpcmfjV%2BZHzLB8qcxFg1w0557b16cNrbH4M4H6aXeirtuwDsz9SNTCALjPD3nPii50x5bjaDymRCbLGJaViJlhHLN1Ow6jdmhpCctxLAlvo9NgFxm3D%2Fu2NQPwiWf9FVdhvhEG6Vly8qOi2MaRmFy8yFTx0b0SvJ%2BjYMrmPctoN9JnSdC5mfdzau3a1TJ84gRD0a5wkaVA1zbDs5bfISEIuUzebreLqY03dV4mOvdqIcMe8qigz88fk%2FfIioH6xyxKOexoSCnFTOiiupCcQLPyao9jLu6iayqViY7QaIOTqQohZmkAMwVOasAsI3Ngh4zF97Qt0cVNkXO9gWfLI8DtuMleWqpjTv8uLJSgc5lCkRRYwGs1287ugXlSQzo890KPDAEovaKCnZ2ZSfh7Y4sNknI6i%2Bfc2Se2MIkILVQHdKKWD5sagAGefKHqKplcbHo6TW3CZEWPTVaPqmbrYQUF0Tr%2FUSQ3oAMMafrX3N4qn0kt57OHJ%2B4CQqpGT0ZYZ5AxNBBWsvBWg%2BNEK2C%2Br%2B00IlUu89da7D2oGuwiRjqP5%2FRJvkg1rmuM%2FfZEJtZ1vaauH2zkk8xAL5CZUptmXvmsX0z8P2V01SAA&x-oss-signature-version=OSS4-HMAC-SHA256&x-oss-credential=STS.NXe9uHwSYWhD43UPs5KSVzraj%2F20261114%2Feu-central-1%2Foss%2Faliyun_v4_request&x-oss-signature=1a59b0992a108a1fccea03f2351b92fd87e79986056a200f46da459207853bd9"
-			(at 252.73 111.76 0)
+			(at 250.19 110.49 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4820,7 +4842,7 @@
 			)
 		)
 		(property "Description" "Unpolarized capacitor"
-			(at 252.73 111.76 0)
+			(at 250.19 110.49 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4831,7 +4853,7 @@
 			)
 		)
 		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
-			(at 252.73 111.76 0)
+			(at 250.19 110.49 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4842,7 +4864,7 @@
 			)
 		)
 		(property "LCSC Part" "C15850"
-			(at 252.73 111.76 0)
+			(at 250.19 110.49 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4853,7 +4875,7 @@
 			)
 		)
 		(property "Manufacturer" "Samsung Electro-Mechanics"
-			(at 252.73 111.76 0)
+			(at 250.19 110.49 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -8889,7 +8911,7 @@
 	)
 	(symbol
 		(lib_id "power:PWR_FLAG")
-		(at 254 105.41 270)
+		(at 255.27 105.41 270)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -8899,7 +8921,7 @@
 		(dnp no)
 		(uuid "d2748ce7-2b1a-4d9b-af41-8d8449044712")
 		(property "Reference" "#FLG01"
-			(at 255.905 105.41 0)
+			(at 257.175 105.41 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -8910,7 +8932,7 @@
 			)
 		)
 		(property "Value" "PWR_FLAG"
-			(at 256.794 105.41 90)
+			(at 258.064 105.41 90)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -8921,7 +8943,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 254 105.41 0)
+			(at 255.27 105.41 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -8932,7 +8954,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 254 105.41 0)
+			(at 255.27 105.41 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -8943,7 +8965,7 @@
 			)
 		)
 		(property "Description" "Special symbol for telling ERC where power comes from"
-			(at 254 105.41 0)
+			(at 255.27 105.41 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -8967,7 +8989,7 @@
 	)
 	(symbol
 		(lib_id "power:VDD")
-		(at 252.73 104.14 0)
+		(at 254 104.14 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -8977,7 +8999,7 @@
 		(dnp no)
 		(uuid "d4b0afcf-5def-4fcd-8990-f7f6f45c2512")
 		(property "Reference" "#PWR021"
-			(at 252.73 107.95 0)
+			(at 254 107.95 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -8988,7 +9010,7 @@
 			)
 		)
 		(property "Value" "VIN"
-			(at 251.206 100.33 0)
+			(at 252.476 100.33 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -8999,7 +9021,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 252.73 104.14 0)
+			(at 254 104.14 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -9010,7 +9032,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 252.73 104.14 0)
+			(at 254 104.14 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -9021,7 +9043,7 @@
 			)
 		)
 		(property "Description" "Power symbol creates a global label with name \"VDD\""
-			(at 252.73 104.14 0)
+			(at 254 104.14 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
