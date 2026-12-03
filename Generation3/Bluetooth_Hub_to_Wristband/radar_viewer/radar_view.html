@@ -36,10 +36,10 @@
     <label>Z offset <input id="zoff" type="number" step="0.05" value="0" style="width:62px"> m</label><br>
     <label>Tilt <input id="tilt" type="number" step="1" value="50" style="width:52px">°</label>
     <label>Alert <input id="alertft" type="number" step="0.1" min="0" value="1" style="width:52px"> ft</label><br>
-    <label>ToF1 yaw <input id="t1yaw" type="number" step="1" value="67" style="width:52px">° down <input id="t1down" type="number" step="1" value="22" style="width:52px">°</label><br>
-    <label>ToF2 yaw <input id="t2yaw" type="number" step="1" value="-67" style="width:52px">° down <input id="t2down" type="number" step="1" value="22" style="width:52px">°</label><br>
-    <label>ToF3 yaw <input id="t3yaw" type="number" step="1" value="67" style="width:52px">° down <input id="t3down" type="number" step="1" value="67" style="width:52px">°</label><br>
-    <label>ToF4 yaw <input id="t4yaw" type="number" step="1" value="-67" style="width:52px">° down <input id="t4down" type="number" step="1" value="67" style="width:52px">°</label><br>
+    <label>ToF1 TR yaw <input id="t1yaw" type="number" step="1" value="45" style="width:52px">° down <input id="t1down" type="number" step="1" value="0" style="width:52px">°</label><br>
+    <label>ToF2 BR yaw <input id="t2yaw" type="number" step="1" value="45" style="width:52px">° down <input id="t2down" type="number" step="1" value="45" style="width:52px">°</label><br>
+    <label>ToF3 TL yaw <input id="t3yaw" type="number" step="1" value="-45" style="width:52px">° down <input id="t3down" type="number" step="1" value="0" style="width:52px">°</label><br>
+    <label>ToF4 BL yaw <input id="t4yaw" type="number" step="1" value="-45" style="width:52px">° down <input id="t4down" type="number" step="1" value="45" style="width:52px">°</label><br>
     <label>Lift width <input id="liftw" type="number" step="0.1" min="0" value="3" style="width:52px"> ft</label><br>
     <label>ToF offset <input id="tofoff" type="number" step="0.01" min="0" value="0" style="width:62px"> m</label><br>
     <label>Range <select id="range"><option value="2" selected>2 m</option><option value="5">5 m</option><option value="10">10 m</option></select></label>
@@ -60,7 +60,7 @@
   <div class="note">Sparse point cloud (3 antennas): coarse angle, nearby people may merge into one track. "Person" is a motion/size heuristic, not a classifier. Close Arduino Serial Monitor before connecting.</div>
 </div>
 
-<script src="radar_core.js?v=7"></script>
+<script src="radar_core.js?v=8"></script>
 <script>
 const { RadarEngine, LineSplitter, parseLine, DEFAULTS, alertPoints, tofToPointsMounted, tofAlertZone, tofNearest } = RadarCore;
 const TRAIL_S = 2.0, FOV = 70 * Math.PI / 180;
@@ -87,7 +87,8 @@ const clockT = () => (source === 'replay' && replay ? (performance.now() - repla
 const newTof = () => ({ points: [], t: -Infinity, rate: 0, nearest: null, stamps: [] });
 let tof = { 1: newTof(), 2: newTof(), 3: newTof(), 4: newTof() };
 // yaw + = right of straight ahead; down = degrees below horizontal (world mount angles)
-const tofCfg = { 1: { yaw: 67, down: 22 }, 2: { yaw: -67, down: 22 }, 3: { yaw: 67, down: 67 }, 4: { yaw: -67, down: 67 } };
+// mux ch0 = ToF1 top-right, ch1 = ToF2 bottom-right, ch2 = ToF3 top-left, ch3 = ToF4 bottom-left (boresight angles)
+const tofCfg = { 1: { yaw: 45, down: 0 }, 2: { yaw: 45, down: 45 }, 3: { yaw: -45, down: 0 }, 4: { yaw: -45, down: 45 } };
 let tofTrail = [];
 let liftHalfW = 1.5 * 0.3048;   // lift is 3 ft wide, module at the centre of its front edge
 let tofOffM = 0;   // ToF module's lateral distance from the lift axis (m), applied outward by yaw sign

@@ -47,13 +47,19 @@ static inline float radarLiftDist(float x, float y, float z, float tiltDeg, cons
   return liftDist(px, py, L);
 }
 
-// One ToF zone. zone = row-major index, side = 4 (4x4) or 8 (8x8), 45 deg FOV.
-// yawDeg: + = turned right of straight ahead. downDeg: degrees below horizontal.
+// One ToF zone. zone = index as the driver returns it, side = 4 (4x4) or 8 (8x8), 45 deg FOV.
+// yawDeg: + = turned right of straight ahead. downDeg: degrees below horizontal (boresight).
 // Uses the zone's own direction (not the boresight). Returns -1 if the zone sees the floor.
+//
+// Zone orientation, confirmed on the bench for these breakouts as mounted (MultiSensorAngleCalibration,
+// TopMiddleZoneOrientation): ROW = left/right (row 0 = right, last row = left),
+// COL = up/down (col 0 = top, last col = bottom). 4x4: zone 0 top-right, 3 bottom-right,
+// 12 top-left, 15 bottom-left. All four boards are mounted the same way round.
 static inline float tofZoneLiftDist(int zone, int side, float mm, float yawDeg, float downDeg, const Mount &m, const LiftShape &L, float *wx = 0, float *wy = 0) {
   int r = zone / side, c = zone % side;
-  float a = ((c + 0.5f) / side * 45.0f - 22.5f) * DEG;   // zone azimuth inside the sensor
-  float e = (22.5f - (r + 0.5f) / side * 45.0f) * DEG;   // zone elevation inside the sensor (row 0 = top)
+  float step = 45.0f / side;
+  float a = ((side - 1) * 0.5f - r) * step * DEG;        // zone azimuth inside the sensor (row 0 = right, +)
+  float e = ((side - 1) * 0.5f - c) * step * DEG;        // zone elevation inside the sensor (col 0 = up, +)
   float x0 = sinf(a) * cosf(e), y0 = cosf(a) * cosf(e), z0 = sinf(e);
   float cp = cosf(-downDeg * DEG), sp = sinf(-downDeg * DEG);
   float y1 = y0 * cp - z0 * sp, z1 = y0 * sp + z0 * cp;  // pitch down

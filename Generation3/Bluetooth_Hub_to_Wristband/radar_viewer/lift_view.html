@@ -47,7 +47,7 @@
 </div>
 <div id="chartwrap"><canvas id="cv"></canvas></div>
 
-<script src="radar_core.js?v=7"></script>
+<script src="radar_core.js?v=8"></script>
 <script>
 'use strict';
 // Reads the SafeLifts wristband's USB debug output (RX/STATUS lines, DEBUG_STATUS = true in its firmware).
@@ -151,7 +151,10 @@ function frame() {
   if (!live) { $('dist').textContent = '––'; $('sub').textContent = 'not connected'; }
   else if (!fresh) {
     $('dist').textContent = '––';
-    $('sub').textContent = wstate === null ? 'waiting for wristband output…' : (wstate === 2 ? 'LOST SIGNAL' : STATES[wstate]);
+    $('sub').textContent = wstate === null ? 'waiting for wristband output…'
+      : wstate !== 2 ? STATES[wstate]
+      : lastT === -Infinity ? 'wristband is receiving, but prints no RX lines: set DEBUG_RX = true (v4.0) / DEBUG_STATUS = true (v3.4)'
+      : 'LOST SIGNAL';
   } else if (last.distCm === null) {
     $('dist').textContent = last.flags & 2 ? 'fault' : 'clear';
     $('sub').textContent = last.flags & 2 ? 'SENSOR FAULT · clear not confirmed' : 'nothing within range';
