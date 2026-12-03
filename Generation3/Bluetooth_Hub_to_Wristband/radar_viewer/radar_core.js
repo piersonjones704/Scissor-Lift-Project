@@ -265,6 +265,14 @@
     return out;
   }
 
+  // Zone direction inside a 45 deg ToF, in degrees. Confirmed for these breakouts as mounted:
+  // ROW = left/right (row 0 = right), COL = up/down (col 0 = top). 4x4: 0 top-right, 3 bottom-right,
+  // 12 top-left, 15 bottom-left. Matches lift_geom.h.
+  function tofZoneAngles(i, side) {
+    const r = Math.floor(i / side), c = i % side, step = 45 / side;
+    return { az: ((side - 1) / 2 - r) * step, el: ((side - 1) / 2 - c) * step };
+  }
+
   // Same, for a ToF mounted at yaw (deg, + = right of straight ahead) and downDeg (deg below horizontal),
   // expressed in the radar frame of a radar pitched down tiltDeg about its x axis.
   function tofToPointsMounted(d, yawDeg, downDeg, tiltDeg) {
@@ -276,8 +284,7 @@
     for (let i = 0; i < d.length; i++) {
       const dist = d[i];
       if (!Number.isFinite(dist) || dist <= 0) continue;
-      const r = Math.floor(i / side), c = i % side;
-      const a = ((c + 0.5) / side * 45 - 22.5) * rad, e = (22.5 - (r + 0.5) / side * 45) * rad;
+      const za = tofZoneAngles(i, side), a = za.az * rad, e = za.el * rad;
       const m = dist / 1000;
       // zone ray in ToF frame (x right, y boresight, z up), then pitch, yaw -> world, then radar tilt
       const x0 = Math.sin(a) * Math.cos(e), y0 = Math.cos(a) * Math.cos(e), z0 = Math.sin(e);
@@ -302,8 +309,7 @@
     for (let i = 0; i < d.length; i++) {
       const dist = d[i];
       if (!Number.isFinite(dist) || dist <= 0) continue;
-      const r = Math.floor(i / side), c = i % side;
-      const a = ((c + 0.5) / side * 45 - 22.5) * rad, e = (22.5 - (r + 0.5) / side * 45) * rad;
+      const za = tofZoneAngles(i, side), a = za.az * rad, e = za.el * rad;
       const x0 = Math.sin(a) * Math.cos(e), y0 = Math.cos(a) * Math.cos(e), z0 = Math.sin(e);
       const y1 = y0 * cp - z0 * sp;
       const m = dist / 1000;
@@ -340,5 +346,5 @@
     return null;
   }
 
-  return { DEFAULTS, parseLine, parseWristLine, liftDist, LineSplitter, clusterPoints, StaticMap, RadarEngine, horizDist, alertPoints, tofToPoints, tofToPointsMounted, tofAlertZone, tofNearest };
+  return { DEFAULTS, parseLine, parseWristLine, liftDist, tofZoneAngles, LineSplitter, clusterPoints, StaticMap, RadarEngine, horizDist, alertPoints, tofToPoints, tofToPointsMounted, tofAlertZone, tofNearest };
 });

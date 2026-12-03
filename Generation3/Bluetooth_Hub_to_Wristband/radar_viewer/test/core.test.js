@@ -366,9 +366,9 @@ test('parseLine accepts 4x4 (16 zone) ToF lines', () => {
 test('tofAlertZone picks closest zone by horizontal distance, using the zone angle', () => {
   const { tofAlertZone } = require('../radar_core.js');
   const d = new Array(16).fill(-1);
-  d[0] = 1000; d[12] = 1000;                       // top row vs bottom row, same range
-  const z = tofAlertZone(d, 0, 22, 0, 0);          // pitched 22 down: bottom row looks steeper
-  assert.strictEqual(z.zone, 12);                  // steeper ray -> less horizontal reach -> closer to lift
+  d[0] = 1000; d[3] = 1000;                        // top-right vs bottom-right zone (col = up/down), same range
+  const z = tofAlertZone(d, 0, 22, 0, 0);          // pitched 22 down: bottom zone looks steeper
+  assert.strictEqual(z.zone, 3);                   // steeper ray -> less horizontal reach -> closer to lift
   assert.ok(z.h < 1 && z.h > 0.5);
   assert.strictEqual(tofAlertZone(new Array(16).fill(-1), 0, 0, 0, 0), null);
 });
@@ -424,4 +424,22 @@ test('tofAlertZone with lift width: side ToF reading 0.5 m is closer to the lift
   const d = new Array(16).fill(-1); d[5] = 500;
   const toModule = tofAlertZone(d, 67, 22, 0, 0).h, toLift = tofAlertZone(d, 67, 22, 0, 0, 1.5 * 0.3048).h;
   assert.ok(toLift < toModule - 0.2, toLift + ' vs ' + toModule);
+});
+
+// ---------- Zone orientation (bench-confirmed: row = left/right, col = up/down) ----------
+test('tofZoneAngles: 4x4 zone 0 top-right, 3 bottom-right, 12 top-left, 15 bottom-left', () => {
+  const { tofZoneAngles } = require('../radar_core.js');
+  const z = (i) => tofZoneAngles(i, 4);
+  assert.ok(z(0).az > 0 && z(0).el > 0);
+  assert.ok(z(3).az > 0 && z(3).el < 0);
+  assert.ok(z(12).az < 0 && z(12).el > 0);
+  assert.ok(z(15).az < 0 && z(15).el < 0);
+  assert.ok(near(z(0).az, 16.875) && near(z(0).el, 16.875));
+});
+
+test('mounted ToF2 (bottom-right: yaw 45, down 45) puts zone 0 right of and below the module', () => {
+  const { tofToPointsMounted } = require('../radar_core.js');
+  const d = new Array(16).fill(-1); d[0] = 1000;
+  const p = tofToPointsMounted(d, 45, 45, 0)[0];
+  assert.ok(p.x > 0.4 && p.y > 0.3 && p.z < -0.2, JSON.stringify(p));
 });

@@ -36,13 +36,18 @@ static const LiftShape LIFT = {0.4572f, 0.0f};                // half-width 1.5 
 // (+x = right, +y = forward). Height above the floor > 0 turns on floor rejection.
 static const float RADAR_TILT_DEG = 50;                       // radar pitched down
 static const Mount RADAR_MOUNT    = {0.00f, 0.00f, 0.0f};
-static const float TOF_YAW_DEG[4]  = { 67, -67,  67, -67};    // + = right. ToF1 right, ToF2 left, ToF3 right, ToF4 left
-static const float TOF_DOWN_DEG[4] = { 22,  22,  67,  67};    // degrees below horizontal
+// ToF n = mux channel n-1. Channel map and boresight angles from MultiSensorAngleCalibration:
+//   ch0 = ToF1 top-right, ch1 = ToF2 bottom-right, ch2 = ToF3 top-left, ch3 = ToF4 bottom-left.
+// Top row is level, bottom row is tilted 45 deg down, each side is turned 45 deg outward.
+// With the 45 deg FOV that covers 22.5 / 67.5 deg below horizontal and out to 67.5 deg each side.
+static const char* TOF_LABEL[4]    = {"top-right", "bottom-right", "top-left", "bottom-left"};
+static const float TOF_YAW_DEG[4]  = { 45,  45, -45, -45};    // + = right
+static const float TOF_DOWN_DEG[4] = {  0,  45,   0,  45};    // boresight, degrees below horizontal
 static const Mount TOF_MOUNT[4] = {
-  { 0.00f, 0.00f, 0.0f},   // ToF1 (right)
-  { 0.00f, 0.00f, 0.0f},   // ToF2 (left)
-  { 0.00f, 0.00f, 0.0f},   // ToF3 (right)
-  { 0.00f, 0.00f, 0.0f},   // ToF4 (left)
+  { 0.00f, 0.00f, 0.0f},   // ToF1 top-right
+  { 0.00f, 0.00f, 0.0f},   // ToF2 bottom-right
+  { 0.00f, 0.00f, 0.0f},   // ToF3 top-left
+  { 0.00f, 0.00f, 0.0f},   // ToF4 bottom-left
 };
 static const float RADAR_MIN_SPEED = 0.10f;   // m/s; slower radar points (walls, the enclosure) are ignored, same as the viewer alert
 static const float RADAR_MAX_RANGE = 10.0f;   // m
@@ -51,7 +56,7 @@ static const float RADAR_MAX_RANGE = 10.0f;   // m
 static const float DANGER_M  = 0.3048f;   // < 1 ft  -> urgency 3 DANGER
 static const float WARNING_M = 0.6096f;   // < 2 ft  -> urgency 2 WARNING
 static const float CAUTION_M = 0.9144f;   // < 3 ft  -> urgency 1 CAUTION, beyond = CLEAR
-static const bool  TOF_EXPECTED[4] = {true, true, false, false};  // set true when ToF3/ToF4 are plugged in
+static const bool  TOF_EXPECTED[4] = {true, true, true, true};   // set false for any ToF that isn't plugged in
 static const bool  RADAR_EXPECTED  = true;
 // A sensor that is expected but failed bring-up, or stops sending for FRESH_MS, sets the wristband's
 // SENSOR FAULT flag. FLAG_MULTI_OBJECT = objects inside CAUTION_M seen by 2+ different sensors.
@@ -282,11 +287,12 @@ bool bringUpTof(int i) {
   if (Wire.endTransmission() != 0) { Serial.printf("# TOF%d: nothing at 0x29 on mux ch %u\n", i + 1, TOF_CH[i]); return false; }
   VL53L8CX &t = tof[i];
   t.begin();
-  Serial.printf("# TOF%d (ch %u): uploading firmware...\n", i + 1, TOF_CH[i]);
+  Serial.printf("# TOF%d (ch %u, %s): uploading firmware...\n", i + 1, TOF_CH[i], TOF_LABEL[i]);
   uint8_t status = t.init();
   if (status) { Serial.printf("# TOF%d init failed (status %u)\n", i + 1, status); return false; }
   uint8_t st2 = t.set_resolution(TOF_RES);
   if (!st2) st2 = t.set_ranging_frequency_hz(TOF_HZ);
+  if (!st2) st2 = t.set_target_order(VL53L8CX_TARGET_ORDER_CLOSEST);   // nearest target per zone, not strongest
   if (!st2) st2 = t.start_ranging();
   if (st2) { Serial.printf("# TOF%d config failed (status %u)\n", i + 1, st2); return false; }
   Serial.printf("# TOF%d ranging\n", i + 1);
@@ -298,7 +304,9 @@ void emitTof(int id, const VL53L8CX_ResultsData &r) {
   Serial.printf("{\"tof\":%d,\"d\":[", id);
   for (uint8_t z = 0; z < 16; z++) {
     uint8_t idx = VL53L8CX_NB_TARGET_PER_ZONE * z;
-    bool valid = r.nb_target_detected[z] > 0 && (r.target_status[idx] == 5 || r.target_status[idx] == 9);
+    uint8_t ts = r.target_status[idx];
+    // 5 / 9 = valid; 6 = valid, lower confidence (counted, as in MultiSensorAngleCalibration: missing a near object is worse)
+    bool valid = r.nb_target_detected[z] > 0 && (ts == 5 || ts == 6 || ts == 9);
     Serial.printf("%s%d", z ? "," : "", valid ? (int)r.distance_mm[idx] : -1);
     if (valid && r.distance_mm[idx] > 0) {
       // trig per zone: this zone's own angle, not the sensor's centre line

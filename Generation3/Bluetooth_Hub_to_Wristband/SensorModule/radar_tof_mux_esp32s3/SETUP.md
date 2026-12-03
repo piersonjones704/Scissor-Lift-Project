@@ -31,9 +31,19 @@ The wristband is the receiver. Laptop B reads the wristband's USB debug lines.
 
 ## Wiring
 
-**Sensor module (unchanged):** ESP32-S3 → radar on GPIO43/44, TCA9548A on SDA 9 / SCL 8, ToF 1–4 on mux channels 0–3.
+**Sensor module:** ESP32-S3 → radar on GPIO43/44, TCA9548A on SDA 9 / SCL 8. ToFs on the mux:
 
-**Receiver (wristband, unchanged from v3.4):**
+| Mux channel (SDx/SCx) | ToF | Position | Boresight |
+|---|---|---|---|
+| 0 | ToF1 | top-right | 45° right, level |
+| 1 | ToF2 | bottom-right | 45° right, 45° down |
+| 2 | ToF3 | top-left | 45° left, level |
+| 3 | ToF4 | bottom-left | 45° left, 45° down |
+
+With each sensor's 45° field of view, that covers out to 67.5° each side and from 22.5° above to 67.5° below horizontal.
+Zone orientation (bench-confirmed, same for all four): zone row = left/right (row 0 = right), zone column = up/down (column 0 = top).
+
+**Receiver (wristband v3.4 or Demo v4.0, unchanged):**
 
 | XIAO nRF52840 Sense | Connects to |
 |---|---|
@@ -56,7 +66,7 @@ No wires between the two boards. The link is BLE only.
    - `LIFT`: lift half-width (set to 1.5 ft = 0.4572 m) and depth behind the module (0; the sensors face forward and sideways).
    - `TOF_MOUNT` / `RADAR_MOUNT`: where each sensor sits relative to the module centre, in metres (+x right, +y forward). All are 0, which treats each sensor as sitting at the module centre. That's close enough unless the ToFs sit several cm out to the sides.
    - `heightM` in each mount: the sensor's height above the floor. Leave it at 0 to turn floor rejection off. With it at 0, a ToF that sees the floor can report the floor as the closest object.
-   - `TOF_EXPECTED`: set ToF3 and ToF4 to `true` once they are plugged in. Otherwise the wristband shows SENSOR FAULT.
+   - `TOF_EXPECTED`: all four are `true`. Set any ToF that isn't plugged in to `false`, or the wristband shows SENSOR FAULT.
    - `DANGER_M` / `WARNING_M` / `CAUTION_M` if you want different thresholds.
 4. Tools menu:
    - Board: **ESP32S3 Dev Module**
@@ -71,7 +81,7 @@ No wires between the two boards. The link is BLE only.
 
 ### Laptop B: wristband + page
 
-7. Flash the wristband with v3.4 (no changes). Keep `DEBUG_STATUS = true`, because the page reads its `RX …` lines. Board: Seeed XIAO nRF52840 Sense from the Seeed nRF52 package (the Bluefruit one, not mbed).
+7. Flash the wristband with v3.4 or Demo v4.0 (no changes to the packet). The page reads the wristband's `RX …` lines: on v3.4 keep `DEBUG_STATUS = true`; on **v4.0 set `DEBUG_RX = true`** (it is false by default). Board: Seeed XIAO nRF52840 Sense from the Seeed nRF52 package (the Bluefruit one, not mbed).
 8. Plug the wristband into Laptop B over USB-C. Close the Arduino Serial Monitor if it is open, because it holds the port.
 9. Start the page server:
    ```
@@ -97,7 +107,7 @@ No wires between the two boards. The link is BLE only.
 | Connects, then LOST SIGNAL every few seconds | Weak link or brownout. The sensor ESP powers the radar, 4 ToFs and BLE from one 3V3 rail, so try a powered USB hub |
 | Wristband shows SENSOR FAULT constantly | `TOF_EXPECTED` says a ToF should be there but it isn't, or the radar config failed (look for `[ERR]` in the boot log) |
 | Distance always tiny (about 6 cm) | ToF1 sees its own enclosure or a cable. This showed up earlier too |
-| Page says "waiting for wristband output" | `DEBUG_STATUS` is false on the wristband, or the wrong port was picked |
+| Page says "waiting for wristband output" or "prints no RX lines" | v4.0: `DEBUG_RX` is false. v3.4: `DEBUG_STATUS` is false. Or the wrong port was picked |
 
 ## How this relates to the Hub design
 
