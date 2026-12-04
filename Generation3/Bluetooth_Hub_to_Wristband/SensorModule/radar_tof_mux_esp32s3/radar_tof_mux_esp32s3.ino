@@ -339,6 +339,8 @@ static const uint8_t FLAG_MULTI_OBJECT = 0x01, FLAG_SENSOR_FAULT = 0x02;
 static HazardPacket hazard = {0, 0xFF, 255, 0, 0, 0};
 static portMUX_TYPE hazardMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool hazardReady = false;   // first packet computed
+static volatile uint32_t hazardBuiltAt = 0; // millis() of the last updateHazard() build
+static const uint32_t HAZARD_STALE_MS = 300; // older than this = the sensor loop is stuck: stop sending
 static volatile bool bleConnected = false;
 
 static const char* srcName(uint8_t s) {
@@ -382,6 +384,7 @@ void updateHazard() {
   portENTER_CRITICAL(&hazardMux);
   hazard = h;
   hazardReady = true;
+  hazardBuiltAt = now;
   portEXIT_CRITICAL(&hazardMux);
 
 #if ECHO_NEAR
@@ -438,13 +441,22 @@ static void bleTask(void*) {
       bleConnected = true;
       Serial.println("# BLE: connected to wristband, streaming hazard packets");
     }
-    // 3. stream: write-without-response, same 100 ms cadence as updateHazard()
-    if (hazardReady) {
+    // 3. stream: write-without-response, same 100 ms cadence as updateHazard().
+    // Only send FRESH packets. If the sensor loop stalls (e.g. an I2C hang after unplugging a ToF),
+    // re-sending the last packet would freeze the wristband on old data; going silent instead
+    // makes its 400 ms watchdog show LOST SIGNAL.
+    static bool staleReported = false;
+    bool fresh = hazardReady && (millis() - hazardBuiltAt) <= HAZARD_STALE_MS;
+    if (fresh) {
       HazardPacket h;
       portENTER_CRITICAL(&hazardMux);
       h = hazard;
       portEXIT_CRITICAL(&hazardMux);
       chr->writeValue((uint8_t*)&h, sizeof(h), false);
+      staleReported = false;
+    } else if (hazardReady && !staleReported) {
+      Serial.println("# BLE: sensor loop stalled, not sending (wristband will show LOST SIGNAL)");
+      staleReported = true;
     }
     vTaskDelay(pdMS_TO_TICKS(SEND_PERIOD_MS));
     if (!client->isConnected()) {
