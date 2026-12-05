@@ -31,7 +31,7 @@ static inline float liftDist(float px, float py, const LiftShape &L) {
   float dy = py > 0 ? py : (py < -L.depthM ? -L.depthM - py : 0);
   return hypotf(dx, dy);
 }
-static const float FLOOR_MARGIN_M = 0.05f;   // ignore returns within 5 cm of the floor
+static const float FLOOR_MARGIN_M = 0.15f;   // ignore returns within 5 cm of the floor
 
 // Radar point in its sensor frame (x lateral, y boresight, z up), radar pitched down tiltDeg.
 // Returns horizontal distance from the lift footprint, or -1 if the point is the floor.
@@ -57,9 +57,8 @@ static inline float radarLiftDist(float x, float y, float z, float tiltDeg, cons
 // 12 top-left, 15 bottom-left. All four boards are mounted the same way round.
 static inline float tofZoneLiftDist(int zone, int side, float mm, float yawDeg, float downDeg, const Mount &m, const LiftShape &L, float *wx = 0, float *wy = 0) {
   int r = zone / side, c = zone % side;
-  float step = 45.0f / side;
-  float a = ((side - 1) * 0.5f - r) * step * DEG;        // zone azimuth inside the sensor (row 0 = right, +)
-  float e = ((side - 1) * 0.5f - c) * step * DEG;        // zone elevation inside the sensor (col 0 = up, +)
+  float a = (22.5f - (r + 0.5f) / side * 45.0f) * DEG;   // azimuth: row 0 = right (+), last row = left
+  float e = (22.5f - (c + 0.5f) / side * 45.0f) * DEG;   // elevation: col 0 = top, last col = bottom
   float x0 = sinf(a) * cosf(e), y0 = cosf(a) * cosf(e), z0 = sinf(e);
   float cp = cosf(-downDeg * DEG), sp = sinf(-downDeg * DEG);
   float y1 = y0 * cp - z0 * sp, z1 = y0 * sp + z0 * cp;  // pitch down
@@ -71,6 +70,16 @@ static inline float tofZoneLiftDist(int zone, int side, float mm, float yawDeg, 
   if (wx) *wx = px;
   if (wy) *wy = py;
   return liftDist(px, py, L);
+}
+
+// Vertical offset of a ToF hit relative to the sensor, in metres (negative = below the sensor). For debugging the floor filter.
+static inline float tofZoneDrop(int zone, int side, float mm, float downDeg) {
+  int r = zone / side, c = zone % side;
+  float a = (22.5f - (r + 0.5f) / side * 45.0f) * DEG;
+  float e = (22.5f - (c + 0.5f) / side * 45.0f) * DEG;
+  float y0 = cosf(a) * cosf(e), z0 = sinf(e);
+  float z1 = y0 * sinf(-downDeg * DEG) + z0 * cosf(-downDeg * DEG);
+  return mm / 1000.0f * z1;
 }
 
 // Wristband sector from a horizontal position: 0 = FRONT (+y), clockwise in 45 deg steps
