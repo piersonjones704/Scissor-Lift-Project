@@ -45,7 +45,7 @@ static const Mount RADAR_MOUNT    = {0.00f, 0.00f, MOUNT_HEIGHT_M};
 // Top row is level, bottom row is tilted 45 deg down, each side is turned 45 deg outward.
 // With the 45 deg FOV that covers 22.5 / 67.5 deg below horizontal and out to 67.5 deg each side.
 static const char* TOF_LABEL[4]    = {"top-right", "bottom-right", "top-left", "bottom-left"};
-static const float TOF_YAW_DEG[4]  = { 45,  45, -45, -45};    // + = right
+static const float TOF_YAW_DEG[4]  = { 45.62,  45.62, -45.62, -45.62};    // + = right
 static const float TOF_DOWN_DEG[4] = {  19.03016,  64.07353445,   19.03016,  64.07353445};    // boresight, degrees below horizontal
 static const Mount TOF_MOUNT[4] = {
   { 0.00f, 0.00f, MOUNT_HEIGHT_M},   // ToF1 top-right
