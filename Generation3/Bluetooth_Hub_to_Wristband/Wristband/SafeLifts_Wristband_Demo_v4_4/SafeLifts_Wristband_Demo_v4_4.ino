@@ -70,6 +70,7 @@ const uint32_t SLOW_UPDATE_MS   = 1000;     // OLED refresh between 3 ft and 1.5
 const uint32_t FAST_UPDATE_MS   = 250;      // OLED refresh inside 1.5 ft
 const float    HYST_CM          = 4.0f;     // must back out this far past a step before it re-arms (stops flutter at a boundary)
 const uint16_t BEEP_MS          = 100;      // length of one step beep
+const float    DISPLAY_MAX_FT   = 10.0f;    // OLED shows distance + direction out to here; beeps still start at 3 ft
 // Hub sensor-fault flag while NOTHING is in range:
 //   false (demo) = big CLEAR stays up, with a small "SENSOR FAULT" line under it and no fault clicks
 //   true  (real) = v3.4 behaviour: full SENSOR FAULT / CLEAR NOT CONFIRMED screen plus triple-click haptic
@@ -105,10 +106,10 @@ struct HazardPacket
 {
   uint8_t seq;
   uint8_t sector;       // 0-7, 0xFF = nothing close enough to point at
-  uint8_t distance_cm;  // 255 = out of range / unknown
+  uint8_t distance_cm;  // low byte of distance in cm
   uint8_t urgency;      // 0=clear, 1=caution, 2=warning, 3=danger (not used for the demo logic)
   uint8_t flags;        // bit0 = multi-object, bit1 = hub sensor fault
-  uint8_t reserved;
+  uint8_t distance_hi;  // high byte of distance in cm; distance = distance_cm | (distance_hi << 8), 0xFFFF = unknown
 };
 
 enum Sector : uint8_t
@@ -193,7 +194,7 @@ const uint32_t FIRST_PACKET_TIMEOUT_MS = 3000;
 volatile LinkState currentState = STATE_ADVERTISING;
 volatile uint32_t  lastPacketMs = 0;
 
-HazardPacket currentHazard = { 0, SECTOR_CLEAR, 255, 0, 0, 0 };
+HazardPacket currentHazard = { 0, SECTOR_CLEAR, 0xFF, 0, 0, 0xFF };
 volatile uint32_t hazardVersion = 0;
 
 void readHazard(HazardPacket& out)
@@ -212,7 +213,7 @@ void readHazard(HazardPacket& out)
 // ---------------------------------------------------------------------
 // Range tracking (the demo logic)
 // ---------------------------------------------------------------------
-uint8_t  medBuf[3]     = { 255, 255, 255 };
+uint16_t medBuf[3]     = { 0xFFFF, 0xFFFF, 0xFFFF };
 bool     medInit       = false;
 float    distCm        = 1000.0f;       // filtered distance, 1000 = nothing there
 uint8_t  rangeLevel    = 0;             // 0 = beyond 3 ft, 1..N_STEPS = steps crossed going in
@@ -220,13 +221,14 @@ bool     fastZone      = false;
 uint8_t  curSector     = SECTOR_FRONT;
 bool     curFault      = false;
 int      lastSeqSeen   = -1;
+bool     inRange       = false;         // object inside DISPLAY_MAX_FT (screen shows it); beeps still follow STEP_FT
 
 // Bench-test packet source (serial commands)
 bool     simActive = false, simSweep = false, simFault = false;
 float    simFt = 5.0f, simDir = -1.0f;
 uint8_t  simSector = SECTOR_FRONT, simSeq = 0;
 uint32_t simLast = 0;
-HazardPacket simPkt = { 0, SECTOR_CLEAR, 255, 0, 0, 0 };
+HazardPacket simPkt = { 0, SECTOR_CLEAR, 0xFF, 0, 0, 0xFF };
 
 // ---------------------------------------------------------------------
 // BLE callbacks
@@ -441,7 +443,7 @@ void loop()
         rangeUpdate(h);
       }
 
-      if (rangeLevel == 0)
+      if (!inRange)
       {
         if (curFault && FAULT_TAKES_OVER_SCREEN)
         {
@@ -493,15 +495,16 @@ void resetRange()
   fastZone = false;
   distCm = 1000.0f;
   curFault = false;
+  inRange = false;
   lastSeqSeen = -1;
   beepActive = false;
 }
 
-static uint8_t median3(uint8_t a, uint8_t b, uint8_t c)
+static uint16_t median3(uint16_t a, uint16_t b, uint16_t c)
 {
-  if (a > b) { uint8_t t = a; a = b; b = t; }
-  if (b > c) { uint8_t t = b; b = c; c = t; }
-  if (a > b) { uint8_t t = a; a = b; b = t; }
+  if (a > b) { uint16_t t = a; a = b; b = t; }
+  if (b > c) { uint16_t t = b; b = c; c = t; }
+  if (a > b) { uint16_t t = a; a = b; b = t; }
   return b;
 }
 
@@ -512,15 +515,20 @@ void rangeUpdate(const HazardPacket& h)
 
   // The hub sends sector 0xFF when nothing is inside its 3 ft caution range,
   // so "object present" = valid sector AND a real distance.
-  bool present = (h.sector <= SECTOR_FRONT_LEFT) && (h.distance_cm != 255);
-  uint8_t e = present ? h.distance_cm : 255;
+  uint16_t cm16 = h.distance_cm | ((uint16_t)h.distance_hi << 8);
+  bool present = (h.sector <= SECTOR_FRONT_LEFT) && (cm16 != 0xFFFF);
+  uint16_t e = present ? cm16 : 0xFFFF;
   if (present) curSector = h.sector;
 
   // Median of the last 3 packets: one bad ToF frame can't trigger a beep.
   if (!medInit) { medBuf[0] = medBuf[1] = medBuf[2] = e; medInit = true; }
   else          { medBuf[0] = medBuf[1]; medBuf[1] = medBuf[2]; medBuf[2] = e; }
-  uint8_t med = median3(medBuf[0], medBuf[1], medBuf[2]);
-  distCm = (med == 255) ? 1000.0f : (float)med;
+  uint16_t med = median3(medBuf[0], medBuf[1], medBuf[2]);
+  distCm = (med == 0xFFFF) ? 1000.0f : (float)med;
+
+  // On-screen range: shows distance + direction out to DISPLAY_MAX_FT (beeps still start at 3 ft)
+  if (!inRange && distCm < DISPLAY_MAX_FT * FT_CM)               inRange = true;
+  else if (inRange && distCm > DISPLAY_MAX_FT * FT_CM + HYST_CM) inRange = false;
 
   // Steps crossed going in
   uint8_t raw = 0;
@@ -587,11 +595,11 @@ void simTick(uint32_t now)
 
   float cm = simFt * FT_CM;
   simPkt.seq = simSeq++;
-  simPkt.distance_cm = (cm >= 254.5f) ? 255 : (uint8_t)(cm + 0.5f);
+  simPkt.distance_cm = (cm >= 65000.0f) ? 0xFF : ((uint16_t)(cm + 0.5f) & 0xFF);
   simPkt.sector = (cm < 3.0f * FT_CM) ? simSector : SECTOR_CLEAR;   // like the hub: no sector beyond 3 ft
   simPkt.urgency = 0;
   simPkt.flags = simFault ? FLAG_SENSOR_FAULT : 0;
-  simPkt.reserved = 0;
+  simPkt.distance_hi = (cm >= 65000.0f) ? 0xFF : ((uint16_t)(cm + 0.5f) >> 8);
 }
 
 // ---------------------------------------------------------------------
@@ -750,7 +758,8 @@ void updateDisplay_Range(uint32_t now)
   const char* label; uint8_t kind;
   if      (distCm < 1.0f * FT_CM) { label = "DANGER";  kind = 2; }
   else if (distCm < 2.0f * FT_CM) { label = "WARNING"; kind = 1; }
-  else                            { label = "CAUTION"; kind = 0; }
+  else if (distCm < 3.0f * FT_CM) { label = "CAUTION"; kind = 0; }
+  else                            { label = "NEARBY";  kind = 0; }
   if (kind == 2)      { display.fillRect(64, 50, 64, 14, SSD1306_WHITE); display.setTextColor(SSD1306_BLACK); }
   else if (kind == 1) { display.drawRect(64, 50, 64, 14, SSD1306_WHITE); }
   display.setTextSize(1);

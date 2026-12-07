@@ -67,6 +67,7 @@ static const float MAX_SENSE_M  = MAX_SENSE_FT * 0.3048f;
 static const float DANGER_M  = 0.3048f;   // < 1 ft  -> urgency 3 DANGER
 static const float WARNING_M = 0.6096f;   // < 2 ft  -> urgency 2 WARNING
 static const float CAUTION_M = 0.9144f;   // < 3 ft  -> urgency 1 CAUTION, beyond = CLEAR
+static const float DISPLAY_MAX_M = 10.0f * 0.3048f;   // wristband shows objects out to here (12 ft)
 static const bool  TOF_EXPECTED[4] = {true, true, true, true};   // set false for any ToF that isn't plugged in
 static const bool  RADAR_EXPECTED  = true;
 // A sensor that is expected but failed bring-up, or stops sending for FRESH_MS, sets the wristband's
@@ -468,14 +469,14 @@ void pollTof(int i) {
 struct __attribute__((packed)) HazardPacket {
   uint8_t seq;
   uint8_t sector;       // 0-7 (0 = FRONT, clockwise), 0xFF = clear
-  uint8_t distance_cm;  // 255 = out of range / unknown
+  uint8_t distance_cm;  // low byte of distance in cm
   uint8_t urgency;      // 0 clear, 1 caution, 2 warning, 3 danger
   uint8_t flags;        // bit0 multi-object, bit1 hub sensor fault
-  uint8_t reserved;
+  uint8_t distance_hi;  // high byte of distance in cm; distance = distance_cm | (distance_hi << 8), 0xFFFF = unknown
 };
 static const uint8_t FLAG_MULTI_OBJECT = 0x01, FLAG_SENSOR_FAULT = 0x02;
 
-static HazardPacket hazard = {0, 0xFF, 255, 0, 0, 0};
+static HazardPacket hazard = {0, 0xFF, 0xFF, 0, 0, 0xFF};
 static portMUX_TYPE hazardMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool hazardReady = false;   // first packet computed
 static volatile uint32_t hazardBuiltAt = 0; // millis() of the last updateHazard() build
@@ -509,16 +510,16 @@ void updateHazard() {
 
   HazardPacket h;
   h.seq = seq++;
-  h.reserved = 0;
   h.flags = (fault ? FLAG_SENSOR_FAULT : 0) | (nearSources >= 2 ? FLAG_MULTI_OBJECT : 0);
   if (src == SRC_NONE) {
-    h.sector = 0xFF; h.distance_cm = 255; h.urgency = 0;
+    h.sector = 0xFF; h.distance_cm = 0xFF; h.distance_hi = 0xFF; h.urgency = 0;
   } else {
     h.sector = sectorOf(bestX[src], bestY[src]);
-    float cm = d * 100.0f;
-    h.distance_cm = cm >= 254.5f ? 255 : (uint8_t)lroundf(cm);
+        uint16_t cm16 = (uint16_t)lroundf(fminf(d * 100.0f, 65000.0f));
+    h.distance_cm = cm16 & 0xFF;
+    h.distance_hi = cm16 >> 8;
     h.urgency = d < DANGER_M ? 3 : d < WARNING_M ? 2 : d < CAUTION_M ? 1 : 0;
-    if (h.urgency == 0) h.sector = 0xFF;            // nothing close enough to point at
+    if (d >= DISPLAY_MAX_M) h.sector = 0xFF;        // beyond the wristband display range: nothing to point at
   }
   portENTER_CRITICAL(&hazardMux);
   hazard = h;
