@@ -37,7 +37,7 @@
 static const LiftShape LIFT = {0.4572f, 0.0f};                // half-width 1.5 ft, depth behind module (unused while sensors face forward)
 // Mount offsets: where each sensor sits relative to the module centre, in metres
 // (+x = right, +y = forward). Height above the floor > 0 turns on floor rejection.
-static const float RADAR_TILT_DEG = 25;                       // radar pitched down
+static const float RADAR_TILT_DEG = 27.52498608;                       // radar pitched down
 static const float MOUNT_HEIGHT_M = 0.85f;                  // module height above the floor in metres (3 ft)
 static const Mount RADAR_MOUNT    = {0.00f, 0.00f, MOUNT_HEIGHT_M};
 // ToF n = mux channel n-1. Channel map and boresight angles from MultiSensorAngleCalibration:
@@ -54,10 +54,13 @@ static const Mount TOF_MOUNT[4] = {
   { 0.00f, 0.00f, MOUNT_HEIGHT_M},   // ToF4 bottom-left
 };
 static const float RADAR_MIN_SPEED = 0.10f;   // m/s; slower radar points (walls, the enclosure) are ignored, same as the viewer alert
+static const float RADAR_STATIC_MIN_RANGE = 0.30f;   // m: points that are STILL and closer than this are the enclosure/mount, ignored
+static const float RADAR_AZ_HALF_DEG = 50.0f;   // radar counts only points within +/- this of straight ahead (50 = 100 deg total)
+static const uint32_t RADAR_HOLD_MS = 500;   // keep the last radar detection this long so flickery targets don't drop out
 static const float RADAR_MAX_RANGE = 10.0f;   // m
 
 // Demo cap: ignore anything farther than this from the sensor (straight-line). Applies to every ToF and the radar.
-static const float MAX_SENSE_FT = 4.0f;
+static const float MAX_SENSE_FT = 10.0f;
 static const float MAX_SENSE_M  = MAX_SENSE_FT * 0.3048f;
 
 // ---------- Wristband / hazard rules ----------
@@ -168,6 +171,8 @@ struct Pt { float x, y, z, v, snr; };
 static Pt pts[MAX_PTS];
 static size_t npts = 0;
 
+static uint32_t radarBytes = 0, radarFramesTotal = 0;   // radar health counters
+static uint32_t lastRadarByteMs = 0;
 static void addPoint(float x, float y, float z, float v, float snr) {
   if (npts < MAX_PTS && isfinite(x) && isfinite(y) && isfinite(z) && isfinite(v))
     pts[npts++] = {x, y, z, v, snr};
@@ -190,11 +195,14 @@ static void setCandidate(uint8_t src, float d, float wx, float wy, float raw) {
 
 void radarCandidate() {
   static uint32_t lastDbg = 0;
-  static int aFrames = 0, aPts = 0, aSlow = 0, aFar = 0, aFloor = 0, aKept = 0;
+  static int aFrames = 0, aPts = 0, aClutter = 0, aFar = 0, aFloor = 0, aAz = 0, aKept = 0, aStill = 0;
   static float aMaxV = 0, aMinR = INFINITY;
+  static float nX = 0, nY = 0, nZ = 0, nV = 0, nAz = 0, nRange = INFINITY, nD = INFINITY;  // nearest kept point in this window
 
   float b = INFINITY, bx = 0, by = 0, braw = INFINITY;
   const float maxRange = fminf(RADAR_MAX_RANGE, MAX_SENSE_M);
+  const float R2D = 57.29578f;
+  const float ct = cosf(RADAR_TILT_DEG / R2D), st = sinf(RADAR_TILT_DEG / R2D);
   aFrames++;
   for (size_t i = 0; i < npts; i++) {
     const Pt &p = pts[i];
@@ -202,13 +210,19 @@ void radarCandidate() {
     aPts++;
     if (fabsf(p.v) > aMaxV) aMaxV = fabsf(p.v);
     if (range < aMinR) aMinR = range;
-    if (fabsf(p.v) < RADAR_MIN_SPEED) { aSlow++; continue; }
+    bool moving = fabsf(p.v) >= RADAR_MIN_SPEED;
+    if (!moving && range < RADAR_STATIC_MIN_RANGE) { aClutter++; continue; }   // still AND close = enclosure / mount
     if (range > maxRange) { aFar++; continue; }
+    float yLevel = p.y * ct + p.z * st;                    // forward, after undoing the tilt
+    float az = atan2f(p.x, yLevel) * R2D;                  // + = right
+    if (fabsf(az) > RADAR_AZ_HALF_DEG) { aAz++; continue; }
     float wx, wy;
     float d = radarLiftDist(p.x, p.y, p.z, RADAR_TILT_DEG, RADAR_MOUNT, LIFT, &wx, &wy);
     if (d < 0) { aFloor++; continue; }
     aKept++;
+    if (!moving) aStill++;
     if (d < b) { b = d; bx = wx; by = wy; braw = range; }
+    if (d < nD) { nD = d; nX = p.x; nY = p.y; nZ = p.z; nV = p.v; nAz = az; nRange = range; }
   }
   setCandidate(SRC_RADAR, b, bx, by, braw);
 
@@ -216,10 +230,13 @@ void radarCandidate() {
   uint32_t nowMs = millis();
   if (nowMs - lastDbg >= DEBUG_PERIOD_MS) {
     lastDbg = nowMs;
-    Serial.printf("# DBG Radar: %d frames, %d pts | dropped: %d too slow, %d too far, %d floor | kept %d | max speed %.2f m/s, nearest point %.1f ft\n",
-                  aFrames, aPts, aSlow, aFar, aFloor, aKept, aMaxV, isfinite(aMinR) ? aMinR * M_TO_FT : 0.0f);
-    aFrames = aPts = aSlow = aFar = aFloor = aKept = 0;
-    aMaxV = 0; aMinR = INFINITY;
+    Serial.printf("# DBG Radar: %d frames, %d pts | dropped: %d close-still clutter, %d too far, %d outside az, %d floor | kept %d (%d still) | max speed %.2f m/s, nearest point %.1f ft\n",
+                  aFrames, aPts, aClutter, aFar, aAz, aFloor, aKept, aStill, aMaxV, isfinite(aMinR) ? aMinR * M_TO_FT : 0.0f);
+    if (isfinite(nD))
+      Serial.printf("# DBG Radar nearest kept: x %.2f y %.2f z %.2f m | range %.2f ft | az %.0f deg | v %.2f m/s | lift %.2f ft\n",
+                    nX, nY, nZ, nRange * M_TO_FT, nAz, nV, nD * M_TO_FT);
+    aFrames = aPts = aClutter = aFar = aAz = aFloor = aKept = aStill = 0;
+    aMaxV = 0; aMinR = INFINITY; nD = INFINITY; nRange = INFINITY;
   }
 #endif
 }
@@ -228,6 +245,7 @@ void parseFrame(const uint8_t* f, size_t n) {
   uint32_t frameNum = rd32(f + 20);
   uint32_t numTlv   = rd32(f + 32);
   npts = 0;
+  radarFramesTotal++;
 
   size_t off = HDR_LEN;
   for (uint32_t t = 0; t < numTlv; t++) {
@@ -273,6 +291,8 @@ void parseFrame(const uint8_t* f, size_t n) {
 void pumpRadar() {
   while (Radar.available()) {
     uint8_t b = Radar.read();
+    radarBytes++;
+    lastRadarByteMs = millis();
     switch (st) {
       case SYNC:
         if (b == MAGIC[mi]) {
@@ -298,6 +318,42 @@ void pumpRadar() {
         break;
     }
   }
+}
+
+void radarHealth() {
+  static uint32_t last = 0, lastBytes = 0, lastFrames = 0;
+  if (millis() - last < 2000) return;
+  last = millis();
+  Serial.printf("# RADAR HEALTH: %lu bytes, %lu frames in last 2 s | parser %s (len %u / need %u)\n",
+                (unsigned long)(radarBytes - lastBytes), (unsigned long)(radarFramesTotal - lastFrames),
+                st == SYNC ? "SYNC" : st == HDR ? "HDR" : "BODY", (unsigned)len, (unsigned)need);
+  lastBytes = radarBytes; lastFrames = radarFramesTotal;
+}
+
+bool radarStartup() {
+  Serial.println("\n# --- IWRL6432 bring-up ---");
+  radarStarted = false;
+  if (!sendCmd("version", 2000)) {
+    Serial.println("# No reply to 'version'. Check: TX/RX not swapped, SOP0->3V3,");
+    Serial.println("# SOP1->GND, EVM power-cycled, and that demo firmware is flashed.");
+  }
+  for (int i = 0; i < CFG_N; i++) {
+    if (!sendCmd(CFG[i])) { Serial.println("# config aborted"); return false; }
+    delay(50);
+  }
+  radarStarted = true;
+  st = SYNC; mi = 0; len = 0;
+  lastRadarByteMs = millis();
+  return true;
+}
+
+void radarWatchdog() {
+  static uint32_t lastTry = 0;
+  if (millis() - lastRadarByteMs < 3000) return;   // data is flowing
+  if (millis() - lastTry < 8000) return;           // don't retry too often
+  lastTry = millis();
+  Serial.println("# RADAR WATCHDOG: no data for 3 s, restarting radar");
+  radarStartup();
 }
 
 // ---------- ToF (4x VL53L8CX via TCA9548A) ----------
@@ -616,16 +672,7 @@ void setup() {
   Wire.setClock(400000);           // TCA9548A max; if bring-up is flaky try 100000
   for (int i = 0; i < N_TOF; i++) tofOk[i] = bringUpTof(i);
 
-  Serial.println("\n# --- IWRL6432 bring-up ---");
-  if (!sendCmd("version", 2000)) {
-    Serial.println("# No reply to 'version'. Check: TX/RX not swapped, SOP0->3V3,");
-    Serial.println("# SOP1->GND, EVM power-cycled, and that demo firmware is flashed.");
-  }
-  for (int i = 0; i < CFG_N; i++) {
-    if (!sendCmd(CFG[i])) { Serial.println("# config aborted"); break; }
-    if (i == CFG_N - 1) radarStarted = true;       // sensorStart succeeded
-    delay(50);
-  }
+  radarStartup();
   bleBegin();
   Serial.println("# --- streaming ---");
 #endif
@@ -637,6 +684,8 @@ void loop() {
   while (Radar.available())  Serial.write(Radar.read());
 #else
   pumpRadar();
+  radarHealth();
+  radarWatchdog();
   for (int i = 0; i < N_TOF; i++) pollTof(i);
   updateHazard();
   printSensing();
