@@ -67,7 +67,7 @@ static const float MAX_SENSE_M  = MAX_SENSE_FT * 0.3048f;
 static const float DANGER_M  = 0.3048f;   // < 1 ft  -> urgency 3 DANGER
 static const float WARNING_M = 0.6096f;   // < 2 ft  -> urgency 2 WARNING
 static const float CAUTION_M = 0.9144f;   // < 3 ft  -> urgency 1 CAUTION, beyond = CLEAR
-static const float DISPLAY_MAX_M = 10.0f * 0.3048f;   // wristband shows objects out to here (12 ft)
+static const float DISPLAY_MAX_M = 5.0f * 0.3048f;   // wristband shows objects out to here (12 ft)
 static const bool  TOF_EXPECTED[4] = {true, true, true, true};   // set false for any ToF that isn't plugged in
 static const bool  RADAR_EXPECTED  = true;
 // A sensor that is expected but failed bring-up, or stops sending for FRESH_MS, sets the wristband's
