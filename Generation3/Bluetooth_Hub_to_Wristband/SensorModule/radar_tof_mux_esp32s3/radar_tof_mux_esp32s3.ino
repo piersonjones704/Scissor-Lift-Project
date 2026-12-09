@@ -38,7 +38,7 @@ static const LiftShape LIFT = {0.4572f, 0.0f};                // half-width 1.5 
 // Mount offsets: where each sensor sits relative to the module centre, in metres
 // (+x = right, +y = forward). Height above the floor > 0 turns on floor rejection.
 static const float RADAR_TILT_DEG = 27.52498608;                       // radar pitched down
-static const float MOUNT_HEIGHT_M = 0.85f;                  // module height above the floor in metres (3 ft)
+static const float MOUNT_HEIGHT_M = 0.66f;                  // module height above the floor in metres (3 ft)
 static const Mount RADAR_MOUNT    = {0.00f, 0.00f, MOUNT_HEIGHT_M};
 // ToF n = mux channel n-1. Channel map and boresight angles from MultiSensorAngleCalibration:
 //   ch0 = ToF1 top-right, ch1 = ToF2 bottom-right, ch2 = ToF3 top-left, ch3 = ToF4 bottom-left.
